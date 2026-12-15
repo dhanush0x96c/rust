@@ -837,17 +837,17 @@ impl<T: Ord, A: Allocator> BinaryHeap<T, A> {
     unsafe fn sift_down_range(&mut self, pos: usize, end: usize) -> usize {
         // SAFETY: The caller guarantees that pos < end <= self.len().
         let mut hole = unsafe { Hole::new(&mut self.data, pos) };
-        let mut child = 2 * hole.pos() + 1;
+        let last_parent = (end - 1) / 2;
 
-        // Loop invariant: child == 2 * hole.pos() + 1.
-        while child <= end.saturating_sub(2) {
+        while hole.pos() < last_parent {
+            let mut child = 2 * hole.pos() + 1;
             // compare with the greater of the two children
-            // SAFETY: child < end - 1 < self.len() and
-            //  child + 1 < end <= self.len(), so they're valid indexes.
-            //  child == 2 * hole.pos() + 1 != hole.pos() and
+            // SAFETY: hole.pos() < (end - 1) / 2 implies
+            //  2 * hole.pos() + 1 < end - 1 < self.len() and
+            //  2 * hole.pos() + 2 <= end - 1 < end <= self.len(),
+            //  so neither computation overflows and both are valid indexes.
+            //  Also child == 2 * hole.pos() + 1 != hole.pos() and
             //  child + 1 == 2 * hole.pos() + 2 != hole.pos().
-            // FIXME: 2 * hole.pos() + 1 or 2 * hole.pos() + 2 could overflow
-            //  if T is a ZST
             child += unsafe { hole.get(child) <= hole.get(child + 1) } as usize;
 
             // if we are already in order, stop.
@@ -859,15 +859,17 @@ impl<T: Ord, A: Allocator> BinaryHeap<T, A> {
 
             // SAFETY: same as above.
             unsafe { hole.move_to(child) };
-            child = 2 * hole.pos() + 1;
         }
 
         // SAFETY: && short circuit, which means that in the
-        //  second condition it's already true that child == end - 1 < self.len().
-        if child == end - 1 && hole.element() < unsafe { hole.get(child) } {
-            // SAFETY: child is already proven to be a valid index and
-            //  child == 2 * hole.pos() + 1 != hole.pos().
-            unsafe { hole.move_to(child) };
+        //  third condition `end >= 1` and `end % 2 == 0` implies `end >= 2`,
+        //  so `hole.pos() == (end - 1) / 2 < end - 1 < end <= self.len()`.
+        if end % 2 == 0
+            && hole.pos() == last_parent
+            && hole.element() < unsafe { hole.get(end - 1) }
+        {
+            // SAFETY: same as above.
+            unsafe { hole.move_to(end - 1) };
         }
 
         hole.pos()
@@ -898,27 +900,26 @@ impl<T: Ord, A: Allocator> BinaryHeap<T, A> {
 
         // SAFETY: The caller guarantees that pos < self.len().
         let mut hole = unsafe { Hole::new(&mut self.data, pos) };
-        let mut child = 2 * hole.pos() + 1;
+        let last_parent = (end - 1) / 2;
 
-        // Loop invariant: child == 2 * hole.pos() + 1.
-        while child <= end.saturating_sub(2) {
-            // SAFETY: child < end - 1 < self.len() and
-            //  child + 1 < end <= self.len(), so they're valid indexes.
-            //  child == 2 * hole.pos() + 1 != hole.pos() and
+        while hole.pos() < last_parent {
+            let mut child = 2 * hole.pos() + 1;
+            // SAFETY: hole.pos() < (end - 1) / 2 implies
+            //  2 * hole.pos() + 1 < end - 1 < self.len() and
+            //  2 * hole.pos() + 2 <= end - 1 < end <= self.len(),
+            //  so neither computation overflows and both are valid indexes.
+            //  Also child == 2 * hole.pos() + 1 != hole.pos() and
             //  child + 1 == 2 * hole.pos() + 2 != hole.pos().
-            // FIXME: 2 * hole.pos() + 1 or 2 * hole.pos() + 2 could overflow
-            //  if T is a ZST
             child += unsafe { hole.get(child) <= hole.get(child + 1) } as usize;
 
             // SAFETY: Same as above
             unsafe { hole.move_to(child) };
-            child = 2 * hole.pos() + 1;
         }
 
-        if child == end - 1 {
-            // SAFETY: child == end - 1 < self.len(), so it's a valid index
-            //  and child == 2 * hole.pos() + 1 != hole.pos().
-            unsafe { hole.move_to(child) };
+        if end % 2 == 0 && hole.pos() == last_parent {
+            // SAFETY: `end >= 1` and `end % 2 == 0` implies `end >= 2`,
+            //  so `hole.pos() == (end - 1) / 2 < end - 1 < end <= self.len()`.
+            unsafe { hole.move_to(end - 1) };
         }
         pos = hole.pos();
         drop(hole);
